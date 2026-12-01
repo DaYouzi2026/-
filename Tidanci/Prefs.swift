@@ -35,6 +35,13 @@ enum Pref {
     static let boxH = "p.box.h"
     static let boxBorder = "p.box.border"
     static let boxFocus = "p.box.focus"
+    /// 横屏单独存一套摆放：横着拖框不该把竖屏那套位置覆盖掉
+    static let boxXLand = "p.box.x.land"
+    static let boxYLand = "p.box.y.land"
+    static let boxWLand = "p.box.w.land"
+    static let boxHLand = "p.box.h.land"
+    /// 横屏反向：个别机型/支架横过来后画面是倒的，给一个手动翻的开关
+    static let landscapeFlip = "p.land.flip"
 
     // 美颜
     static let beautyOn = "b.on"

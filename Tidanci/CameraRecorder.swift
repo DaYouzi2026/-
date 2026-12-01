@@ -75,6 +75,9 @@ final class CameraRecorder: NSObject, ObservableObject {
     private var quality: VideoQuality = .uhd
     private var fps = 30
     private var needRotate = false
+    /// 采集方向（cfgQ 上读写）。竖屏是默认；手机横过来拍时跟着转，
+    /// 录出来的才是横屏视频 —— 编码器写的每一帧本身就被转好了，不用后期再转。
+    private var orientationFlag: AVCaptureVideoOrientation = .portrait
     /// native 正在录（cfgQ 上读写）。v1.27 起录制状态由 MovieWriter 承载，
     /// 这个标志只表示「本次录制还开着」，用来挡住换镜头/换画质这类操作。
     private var nativeRecording = false
@@ -368,6 +371,37 @@ final class CameraRecorder: NSObject, ObservableObject {
             c.automaticallyAdjustsVideoMirroring = false
         }
         c.isVideoMirrored = m
+    }
+
+    // MARK: - 横竖屏
+
+    /// 切换拍摄方向。取景层、录制连接、成片一起转。
+    ///
+    /// 录制中不落：同一段视频前几秒竖、后几秒横，导出来是两个方向拼在一起，
+    /// 剪辑软件也只认第一帧的方向。所以录制中只记下来，停录后再落（见 stopRecording）。
+    func setOrientation(_ o: AVCaptureVideoOrientation) {
+        cfgQ.async {
+            guard self.orientationFlag != o else { return }
+            self.orientationFlag = o
+            if self.nativeRecording || self.recordingFlag {
+                Diag.note("方向：正在录制，先记下 \(o == .portrait ? "竖屏" : "横屏")，停录后再切")
+                return
+            }
+            self.applyOrientationLocked()
+        }
+    }
+
+    /// 只在 cfgQ 上调用
+    private func applyOrientationLocked() {
+        guard let c = videoOut.connection(with: .video) else { return }
+        if c.isVideoOrientationSupported {
+            c.videoOrientation = orientationFlag
+            needRotate = false
+        } else {
+            // 老机器上连接不支持转，退回「在美颜管线里手动转一帧」
+            needRotate = true
+        }
+        Diag.note("方向：已落到采集连接 \(orientationFlag == .portrait ? "竖屏" : "横屏")")
     }
 
     // MARK: - 变焦
@@ -848,7 +882,7 @@ final class CameraRecorder: NSObject, ObservableObject {
         }
         if let c = videoOut.connection(with: .video) {
             if c.isVideoOrientationSupported {
-                c.videoOrientation = .portrait
+                c.videoOrientation = orientationFlag
                 needRotate = false
             } else {
                 needRotate = true
@@ -1206,6 +1240,8 @@ final class CameraRecorder: NSObject, ObservableObject {
                 }
                 self.nativeRecording = false
                 DispatchQueue.main.async { self.recording = false }
+                // 录制期间用户可能把手机横过来了：那会儿没敢切，现在补上
+                self.applyOrientationLocked()
 
                 // 停录即成片：音轨早就和画面一起写进去了，这里只是补一个 moov
                 self.movie.finish { url, hasAudio in
@@ -1226,6 +1262,8 @@ final class CameraRecorder: NSObject, ObservableObject {
             }
             self.recordingFlag = false
             DispatchQueue.main.async { self.recording = false }
+            // 录制期间被挡下的方向变化，停录后补落
+            self.cfgQ.async { self.applyOrientationLocked() }
             self.writer.finish { url in
                 guard let u = url else {
                     self.endAudioBackup { _, _ in }
@@ -2146,6 +2184,10 @@ final class PreviewLayerView: UIView {
     var mirrored: Bool = true {
         didSet { syncMirror() }
     }
+    /// 横屏反向开关（设置里那个兜底开关）。由 SwiftUI 传下来，改了就能立刻重排。
+    var flip: Bool = false {
+        didSet { syncMirror() }
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -2156,7 +2198,9 @@ final class PreviewLayerView: UIView {
     func syncMirror() {
         guard let c = previewLayer.connection else { return }
         if c.isVideoOrientationSupported {
-            c.videoOrientation = .portrait
+            // 以前这里写死 .portrait：手机横过来画面还是竖的，等于拍横屏时
+            // 取景框是歪的。改成跟着窗口的实际方向走，旋转时 layoutSubviews 会再来一次。
+            c.videoOrientation = ScreenOrient.oriented(flip: flip)
         }
         if c.isVideoMirroringSupported {
             if c.automaticallyAdjustsVideoMirroring {
@@ -2169,9 +2213,47 @@ final class PreviewLayerView: UIView {
     }
 }
 
+// MARK: - 屏幕方向
+
+/// 把「界面方向」翻译成「采集方向」。
+///
+/// 这两套枚举的左右是**反的**：UIInterfaceOrientationLandscapeLeft 对应
+/// AVCaptureVideoOrientationLandscapeRight。照字面直接抄，横屏画面会上下颠倒 180°，
+/// 所以这里显式换过来；`landscapeFlip` 留一个手动兜底开关。
+enum ScreenOrient {
+
+    static var interface: UIInterfaceOrientation {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return scenes.first { $0.activationState == .foregroundActive }?.interfaceOrientation
+            ?? scenes.first?.interfaceOrientation
+            ?? .portrait
+    }
+
+    /// 是否横屏
+    static var isLandscape: Bool {
+        interface.isLandscape
+    }
+
+    /// 采集/录制方向（含用户的反向兜底）
+    static var capture: AVCaptureVideoOrientation {
+        oriented(flip: UserDefaults.standard.bool(forKey: Pref.landscapeFlip))
+    }
+
+    static func oriented(flip: Bool) -> AVCaptureVideoOrientation {
+        switch interface {
+        case .landscapeLeft:  return flip ? .landscapeLeft : .landscapeRight
+        case .landscapeRight: return flip ? .landscapeRight : .landscapeLeft
+        case .portraitUpsideDown: return .portraitUpsideDown
+        default: return .portrait
+        }
+    }
+}
+
 struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
     var mirrored: Bool = true
+    /// 横屏反向（设置里的兜底开关）
+    var flip: Bool = false
 
     func makeUIView(context: Context) -> PreviewLayerView {
         let v = PreviewLayerView()
@@ -2179,6 +2261,7 @@ struct CameraPreview: UIViewRepresentable {
         v.previewLayer.session = session
         v.previewLayer.videoGravity = .resizeAspectFill
         v.mirrored = mirrored
+        v.flip = flip
         return v
     }
 
@@ -2186,6 +2269,7 @@ struct CameraPreview: UIViewRepresentable {
         if uiView.previewLayer.session !== session {
             uiView.previewLayer.session = session
         }
+        uiView.flip = flip
         uiView.mirrored = mirrored
         uiView.syncMirror()
     }

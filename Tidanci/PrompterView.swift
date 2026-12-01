@@ -230,8 +230,19 @@ struct PrompterView: View {
     @AppStorage(Pref.boxY) private var savedY = 0.15
     @AppStorage(Pref.boxW) private var savedW = 0.86
     @AppStorage(Pref.boxH) private var savedH = 0.295
+    // 横屏单独一套：横着拖框不会把竖屏摆好的位置覆盖掉
+    @AppStorage(Pref.boxXLand) private var savedXLand = 0.04
+    @AppStorage(Pref.boxYLand) private var savedYLand = 0.09
+    @AppStorage(Pref.boxWLand) private var savedWLand = 0.92
+    @AppStorage(Pref.boxHLand) private var savedHLand = 0.30
     @AppStorage(Pref.boxBorder) private var boxBorder = true
     @AppStorage(Pref.boxFocus) private var boxFocus = true
+    @AppStorage(Pref.landscapeFlip) private var landscapeFlip = false
+
+    /// iPhone 横过来时高度 size class 变 compact —— 用它判断横屏，
+    /// 比在外面塞一个全局方向观察器简单，也不会有「SwiftUI 和方向通知不同步」的空档。
+    @Environment(\.verticalSizeClass) private var vSize
+    private var landscape: Bool { vSize == .compact }
 
     @State private var followOn = true
     @State private var autoScroll = false
@@ -267,6 +278,7 @@ struct PrompterView: View {
                             canvas: canvas,
                             bordered: boxBorder,
                             focusLine: boxFocus,
+                            maxBottom: landscape ? BoxLayout.maxBottomLand : BoxLayout.maxBottom,
                             onCommit: saveBox) { size in
                     ScriptTextView(prepared: engine.prepared,
                                    readEnd: engine.readEnd,
@@ -316,6 +328,8 @@ struct PrompterView: View {
         .onChange(of: qualityRaw) { _ in applyQuality() }
         .onChange(of: fpsSetting) { _ in applyQuality() }
         .onChange(of: mirrorSave) { v in cam.setMirrorSave(v) }
+        .onChange(of: landscape) { v in switchOrientation(toLandscape: v) }
+        .onChange(of: landscapeFlip) { _ in cam.setOrientation(ScreenOrient.capture) }
         .onChange(of: stabilization) { v in cam.setStabilization(v) }
         .onChange(of: zoom) { v in cam.setZoom(CGFloat(v)) }
         .onChange(of: beautyOn) { v in switchMode(v) }
@@ -354,7 +368,9 @@ struct PrompterView: View {
                 } else {
                     // .id 绑定 sessionGeneration：同拍开关换会话对象后强制重建预览层，
                     // 否则 UIViewRepresentable 不会重新绑定新的 session，取景会黑掉。
-                    CameraPreview(session: cam.session, mirrored: cam.isFront && mirrorSave)
+                    CameraPreview(session: cam.session,
+                                  mirrored: cam.isFront && mirrorSave,
+                                  flip: landscapeFlip)
                         .id(cam.sessionGeneration)
                     // 前后同拍：右上角叠一个副摄取景小窗，和成片里的位置一致
                     if pipOn && cam.pipActive && cam.mode == .native {
@@ -476,8 +492,8 @@ struct PrompterView: View {
             progressBar
         }
         .padding(.horizontal, 14)
-        .padding(.top, 4)
-        .padding(.bottom, 10)
+        .padding(.top, landscape ? 0 : 4)
+        .padding(.bottom, landscape ? 6 : 10)
         .background(
             LinearGradient(colors: [Color.black.opacity(0.58), Color.black.opacity(0.0)],
                            startPoint: .top,
@@ -506,7 +522,7 @@ struct PrompterView: View {
     // MARK: 底部
 
     private var bottomPanel: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: landscape ? 8 : 12) {
             HStack(spacing: 8) {
                 pill(cam.presetText, mono: true)
 
@@ -582,7 +598,7 @@ struct PrompterView: View {
             .padding(.horizontal, 38)
             .padding(.top, 2)
         }
-        .padding(.bottom, 20)
+        .padding(.bottom, landscape ? 10 : 20)
         .background(
             LinearGradient(colors: [Color.black.opacity(0.0), Color.black.opacity(0.62)],
                            startPoint: .top,
@@ -798,6 +814,19 @@ struct PrompterView: View {
                         }
                         .tint(T.accent)
 
+                        Toggle(isOn: $landscapeFlip) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("横屏画面反向")
+                                    .font(.system(size: 13))
+                                    .foregroundColor(T.ink2)
+                                Text("手机横过来拍，取景框和成片是上下颠倒的时候才打开。正常情况不用管")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(T.sub)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .tint(T.accent)
+
                         Toggle(isOn: $pipOn) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("前后同拍（画中画）")
@@ -840,7 +869,7 @@ struct PrompterView: View {
             }
         }
         .background(T.bg.ignoresSafeArea())
-        .presentationDetents([.height(640)])
+        .presentationDetents(landscape ? [.large] : [.height(640)])
     }
 
     private var boxSection: some View {
@@ -862,10 +891,10 @@ struct PrompterView: View {
                     } label: {
                         Text(p.title)
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(BoxPreset.nearest(boxLayout) == p ? .white : T.ink2)
+                            .foregroundColor(BoxPreset.nearest(boxLayout, landscape: landscape) == p ? .white : T.ink2)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 9)
-                            .background(BoxPreset.nearest(boxLayout) == p ? T.accent : T.surface2)
+                            .background(BoxPreset.nearest(boxLayout, landscape: landscape) == p ? T.accent : T.surface2)
                             .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                     }
                     .pressable()
@@ -923,27 +952,60 @@ struct PrompterView: View {
     // MARK: - 提词框
 
     private func saveBox(_ l: BoxLayout) {
-        savedX = Double(l.x)
-        savedY = Double(l.y)
-        savedW = Double(l.w)
-        savedH = Double(l.h)
+        if landscape {
+            savedXLand = Double(l.x)
+            savedYLand = Double(l.y)
+            savedWLand = Double(l.w)
+            savedHLand = Double(l.h)
+        } else {
+            savedX = Double(l.x)
+            savedY = Double(l.y)
+            savedW = Double(l.w)
+            savedH = Double(l.h)
+        }
+    }
+
+    /// 读回当前方向对应的那套摆放
+    private func storedBox(landscape isLand: Bool) -> BoxLayout {
+        if isLand {
+            return BoxLayout(x: CGFloat(savedXLand), y: CGFloat(savedYLand),
+                             w: CGFloat(savedWLand), h: CGFloat(savedHLand))
+        }
+        return BoxLayout(x: CGFloat(savedX),
+                         y: CGFloat(savedY),
+                         w: CGFloat(savedW),
+                         h: CGFloat(savedH))
+    }
+
+    private var currentMaxBottom: CGFloat {
+        landscape ? BoxLayout.maxBottomLand : BoxLayout.maxBottom
+    }
+
+    /// 转屏：换另一套提词框摆放，采集方向跟着翻。
+    /// 竖屏摆的是「窄长条」，横屏换成「横向宽条」，两边互不干扰。
+    private func switchOrientation(toLandscape isLand: Bool) {
+        withAnimation(.easeOut(duration: 0.20)) {
+            boxLayout = storedBox(landscape: isLand).clamped(maxBottom: currentMaxBottom)
+        }
+        // 框高变了，滚动目标的缓存跟着作废
+        scrollCache.invalidate()
+        cam.setOrientation(ScreenOrient.capture)
+        DispatchQueue.main.async { scrollTo(engine.cursor) }
     }
 
     private func applyPreset(_ p: BoxPreset) {
         Haptics.tap()
+        let l = p.layout(landscape: landscape)
         withAnimation(.easeOut(duration: 0.24)) {
-            boxLayout = p.layout
+            boxLayout = l
         }
-        saveBox(p.layout)
+        saveBox(l)
     }
 
     // MARK: - 生命周期
 
     private func boot() {
-        boxLayout = BoxLayout(x: CGFloat(savedX),
-                              y: CGFloat(savedY),
-                              w: CGFloat(savedW),
-                              h: CGFloat(savedH)).clamped()
+        boxLayout = storedBox(landscape: landscape).clamped(maxBottom: currentMaxBottom)
         engine.reset(script.content)
         followOn = followOnStored
         autoScroll = !followOn
@@ -993,6 +1055,8 @@ struct PrompterView: View {
             cam.setStabilization(stabilization)
             // 变焦档位恢复：setZoom 排在 cfgQ 上、先于 start，configure 时就能落到位
             cam.setZoom(CGFloat(zoom))
+            // 进来时手机可能就是横着的：方向排在 start 前面，建连接时一次落到位
+            cam.setOrientation(ScreenOrient.capture)
             cam.start(front: true,
                       quality: q,
                       fps: fpsSetting,
@@ -1360,7 +1424,7 @@ struct BeautyPanel: View {
                 .padding(.bottom, 6)
         }
         .background(T.bg.ignoresSafeArea())
-        .presentationDetents([.height(560)])
+        .presentationDetents(landscape ? [.large] : [.height(560)])
     }
 
     private var noteText: String {

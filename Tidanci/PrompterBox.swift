@@ -14,8 +14,10 @@ struct BoxLayout: Equatable {
     static let minH: CGFloat = 0.13
     static let maxW: CGFloat = 0.96
     static let maxH: CGFloat = 0.62
-    /// 框的最大下沿，给底部工具栏让位
+    /// 框的最大下沿，给底部工具栏让位（竖屏）
     static let maxBottom: CGFloat = 0.68
+    /// 横屏时底部工具栏占的比例更大（屏幕本来就矮），下沿要再收一点
+    static let maxBottomLand: CGFloat = 0.58
 
     func rect(in size: CGSize) -> CGRect {
         CGRect(x: x * size.width,
@@ -24,12 +26,12 @@ struct BoxLayout: Equatable {
                height: h * size.height)
     }
 
-    func clamped() -> BoxLayout {
+    func clamped(maxBottom: CGFloat = BoxLayout.maxBottom) -> BoxLayout {
         var l = self
         l.w = min(max(l.w, BoxLayout.minW), BoxLayout.maxW)
         l.h = min(max(l.h, BoxLayout.minH), BoxLayout.maxH)
         l.x = min(max(l.x, 0.02), 0.98 - l.w)
-        l.y = min(max(l.y, 0.05), max(0.05, BoxLayout.maxBottom - l.h))
+        l.y = min(max(l.y, 0.05), max(0.05, maxBottom - l.h))
         return l
     }
 }
@@ -49,7 +51,17 @@ enum BoxPreset: String, CaseIterable, Identifiable {
         }
     }
 
-    var layout: BoxLayout {
+    /// 竖屏沿用原来那套比例；横屏是一条横向长条，铺在画面上半部 ——
+    /// 横着拍时字本来就是一整行一整行地念，框越宽越不用左右找。
+    func layout(landscape: Bool) -> BoxLayout {
+        if landscape {
+            switch self {
+            case .small:  return BoxLayout(x: 0.12, y: 0.10, w: 0.70, h: 0.22)
+            case .medium: return BoxLayout(x: 0.04, y: 0.09, w: 0.92, h: 0.30)
+            case .large:  return BoxLayout(x: 0.03, y: 0.07, w: 0.94, h: 0.40)
+            case .full:   return BoxLayout(x: 0.02, y: 0.05, w: 0.96, h: 0.50)
+            }
+        }
         switch self {
         case .small:  return BoxLayout(x: 0.14, y: 0.18, w: 0.72, h: 0.20)
         case .medium: return .standard
@@ -59,9 +71,12 @@ enum BoxPreset: String, CaseIterable, Identifiable {
     }
 
     /// 当前布局离哪一档最近（用来高亮选中态）
-    static func nearest(_ l: BoxLayout) -> BoxPreset? {
-        for p in BoxPreset.allCases where abs(p.layout.h - l.h) < 0.03 && abs(p.layout.w - l.w) < 0.04 {
-            return p
+    static func nearest(_ l: BoxLayout, landscape: Bool = false) -> BoxPreset? {
+        for p in BoxPreset.allCases {
+            let base = p.layout(landscape: landscape)
+            if abs(base.h - l.h) < 0.03 && abs(base.w - l.w) < 0.04 {
+                return p
+            }
         }
         return nil
     }
@@ -73,6 +88,8 @@ struct PrompterBox<Content: View>: View {
     let canvas: CGSize
     var bordered: Bool
     var focusLine: Bool
+    /// 框最多能拖到屏幕多低（横屏要更靠上，给底部工具栏留地方）
+    var maxBottom: CGFloat = BoxLayout.maxBottom
     var onCommit: (BoxLayout) -> Void
     let content: (CGSize) -> Content
 
@@ -90,12 +107,14 @@ struct PrompterBox<Content: View>: View {
          canvas: CGSize,
          bordered: Bool = true,
          focusLine: Bool = true,
+         maxBottom: CGFloat = BoxLayout.maxBottom,
          onCommit: @escaping (BoxLayout) -> Void = { _ in },
          @ViewBuilder content: @escaping (CGSize) -> Content) {
         self._layout = layout
         self.canvas = canvas
         self.bordered = bordered
         self.focusLine = focusLine
+        self.maxBottom = maxBottom
         self.onCommit = onCommit
         self.content = content
     }
@@ -187,7 +206,7 @@ struct PrompterBox<Content: View>: View {
                 var l = b
                 l.x = b.x + v.translation.width / canvas.width
                 l.y = b.y + v.translation.height / canvas.height
-                live = l.clamped()
+                live = l.clamped(maxBottom: maxBottom)
             }
             .onEnded { _ in
                 commit()
@@ -202,7 +221,7 @@ struct PrompterBox<Content: View>: View {
                 var l = b
                 l.w = b.w + v.translation.width / canvas.width
                 l.h = b.h + v.translation.height / canvas.height
-                live = l.clamped()
+                live = l.clamped(maxBottom: maxBottom)
             }
             .onEnded { _ in
                 commit()
