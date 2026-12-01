@@ -41,7 +41,10 @@ enum Pref {
     static let boxWLand = "p.box.w.land"
     static let boxHLand = "p.box.h.land"
     /// 横屏反向：个别机型/支架横过来后画面是倒的，给一个手动翻的开关
-    static let landscapeFlip = "p.land.flip"
+    /// （键值带 2：1.31 默认映射反了 180°，改正确后旧值不能沿用）
+    static let landscapeFlip = "p.land.flip.2"
+    /// 取景画幅：true = 完整画面（和成片一致，可能留黑边）；false = 铺满屏幕（裁边）
+    static let previewFit = "p.preview.fit"
 
     // 美颜
     static let beautyOn = "b.on"

@@ -20,8 +20,8 @@ targets:
       path: Tidanci/Info.plist
       properties:
         CFBundleDisplayName: 提词大师
-        CFBundleShortVersionString: "1.31"
-        CFBundleVersion: "33"
+        CFBundleShortVersionString: "1.32"
+        CFBundleVersion: "34"
         UILaunchScreen: {}
         # 1.31：放开横屏。原来只有 Portrait，手机横过来整个界面不动，
         # 提词框里的字只能歪着头看，也录不出横屏片子。
@@ -41,8 +41,8 @@ targets:
         PRODUCT_NAME: Tidanci
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
-        MARKETING_VERSION: "1.31"
-        CURRENT_PROJECT_VERSION: "33"
+        MARKETING_VERSION: "1.32"
+        CURRENT_PROJECT_VERSION: "34"
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO

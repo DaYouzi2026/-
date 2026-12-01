@@ -2188,10 +2188,24 @@ final class PreviewLayerView: UIView {
     var flip: Bool = false {
         didSet { syncMirror() }
     }
+    /// 取景画幅：true = 完整画面（与成片一致）；false = 铺满窗口（裁边）
+    var fit: Bool = true {
+        didSet { syncGravity() }
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        syncGravity()
         syncMirror()
+    }
+
+    /// 以前写死 resizeAspectFill：16:9 的画面被裁成屏幕的 19.5:9 去铺满，
+    /// 边缘各丢一截，于是「取景看到的」比「录出来的」窄一圈。默认改成完整显示。
+    func syncGravity() {
+        let g: AVLayerVideoGravity = fit ? .resizeAspect : .resizeAspectFill
+        if previewLayer.videoGravity != g {
+            previewLayer.videoGravity = g
+        }
     }
 
     /// 取景框必须和录制连接用同一套镜像设置，否则"看到的"和"录出来的"是反的
@@ -2217,9 +2231,9 @@ final class PreviewLayerView: UIView {
 
 /// 把「界面方向」翻译成「采集方向」。
 ///
-/// 这两套枚举的左右是**反的**：UIInterfaceOrientationLandscapeLeft 对应
-/// AVCaptureVideoOrientationLandscapeRight。照字面直接抄，横屏画面会上下颠倒 180°，
-/// 所以这里显式换过来；`landscapeFlip` 留一个手动兜底开关。
+/// 1.31 里这里按「两套枚举左右相反」做了互换，真机横屏出来整幅画面上下颠倒 180°
+/// （提词文字是 SwiftUI 层，跟着系统转，所以是对的）。改成字面对应，
+/// `landscapeFlip` 仍留着：万一某台机器真需要换过来，打开开关即可。
 enum ScreenOrient {
 
     static var interface: UIInterfaceOrientation {
@@ -2241,8 +2255,8 @@ enum ScreenOrient {
 
     static func oriented(flip: Bool) -> AVCaptureVideoOrientation {
         switch interface {
-        case .landscapeLeft:  return flip ? .landscapeLeft : .landscapeRight
-        case .landscapeRight: return flip ? .landscapeRight : .landscapeLeft
+        case .landscapeLeft:  return flip ? .landscapeRight : .landscapeLeft
+        case .landscapeRight: return flip ? .landscapeLeft : .landscapeRight
         case .portraitUpsideDown: return .portraitUpsideDown
         default: return .portrait
         }
@@ -2254,14 +2268,16 @@ struct CameraPreview: UIViewRepresentable {
     var mirrored: Bool = true
     /// 横屏反向（设置里的兜底开关）
     var flip: Bool = false
+    /// 取景画幅：true = 完整画面（和成片一致，可能留边）；false = 铺满屏幕（裁掉边缘）
+    var fit: Bool = true
 
     func makeUIView(context: Context) -> PreviewLayerView {
         let v = PreviewLayerView()
         v.backgroundColor = .black
         v.previewLayer.session = session
-        v.previewLayer.videoGravity = .resizeAspectFill
         v.mirrored = mirrored
         v.flip = flip
+        v.fit = fit
         return v
     }
 
@@ -2271,6 +2287,7 @@ struct CameraPreview: UIViewRepresentable {
         }
         uiView.flip = flip
         uiView.mirrored = mirrored
+        uiView.fit = fit
         uiView.syncMirror()
     }
 }

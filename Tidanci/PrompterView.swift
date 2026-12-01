@@ -238,6 +238,8 @@ struct PrompterView: View {
     @AppStorage(Pref.boxBorder) private var boxBorder = true
     @AppStorage(Pref.boxFocus) private var boxFocus = true
     @AppStorage(Pref.landscapeFlip) private var landscapeFlip = false
+    /// 取景画幅：默认和成片一致（完整画面），可切回铺满
+    @AppStorage(Pref.previewFit) private var previewFit = true
 
     /// iPhone 横过来时高度 size class 变 compact —— 用它判断横屏，
     /// 比在外面塞一个全局方向观察器简单，也不会有「SwiftUI 和方向通知不同步」的空档。
@@ -364,13 +366,14 @@ struct PrompterView: View {
         if cameraOn {
             Group {
                 if cam.mode == .beauty {
-                    FilterPreview()
+                    FilterPreview(fit: previewFit)
                 } else {
                     // .id 绑定 sessionGeneration：同拍开关换会话对象后强制重建预览层，
                     // 否则 UIViewRepresentable 不会重新绑定新的 session，取景会黑掉。
                     CameraPreview(session: cam.session,
                                   mirrored: cam.isFront && mirrorSave,
-                                  flip: landscapeFlip)
+                                  flip: landscapeFlip,
+                                  fit: previewFit)
                         .id(cam.sessionGeneration)
                     // 前后同拍：右上角叠一个副摄取景小窗，和成片里的位置一致
                     if pipOn && cam.pipActive && cam.mode == .native {
@@ -819,7 +822,20 @@ struct PrompterView: View {
                                 Text("横屏画面反向")
                                     .font(.system(size: 13))
                                     .foregroundColor(T.ink2)
-                                Text("手机横过来拍，取景框和成片是上下颠倒的时候才打开。正常情况不用管")
+                                Text("正常不用管。只有手机横过来拍、画面整个倒着的时候才打开")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(T.sub)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .tint(T.accent)
+
+                        Toggle(isOn: $previewFit) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("取景与成片一致")
+                                    .font(.system(size: 13))
+                                    .foregroundColor(T.ink2)
+                                Text("开：取景框显示完整画面，和录出来的一模一样（屏幕更长，上下/左右会留黑边）。关：铺满屏幕，边缘会被裁掉")
                                     .font(.system(size: 11))
                                     .foregroundColor(T.sub)
                                     .fixedSize(horizontal: false, vertical: true)

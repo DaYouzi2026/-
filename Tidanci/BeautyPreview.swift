@@ -13,9 +13,14 @@ final class PreviewSink {
     private var cachedW = 0
     private var cachedH = 0
 
+    /// 取景画幅：true = 完整画面（与成片一致）；false = 铺满窗口。和原生预览那条保持一致。
+    var fitAspect = true {
+        didSet { layer?.videoGravity = fitAspect ? .resizeAspect : .resizeAspectFill }
+    }
+
     func attach(_ l: AVSampleBufferDisplayLayer) {
         layer = l
-        l.videoGravity = .resizeAspectFill
+        l.videoGravity = fitAspect ? .resizeAspect : .resizeAspectFill
         if l.status == .failed { l.flush() }
     }
 
@@ -68,7 +73,7 @@ final class SampleBufferUIView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .black
-        sbLayer.videoGravity = .resizeAspectFill
+        sbLayer.videoGravity = PreviewSink.shared.fitAspect ? .resizeAspect : .resizeAspectFill
     }
 
     required init?(coder: NSCoder) {
@@ -86,9 +91,21 @@ final class SampleBufferUIView: UIView {
 }
 
 struct FilterPreview: UIViewRepresentable {
+    /// 取景画幅：true = 完整画面（与成片一致）；false = 铺满窗口
+    var fit: Bool = true
+
     func makeUIView(context: Context) -> SampleBufferUIView {
-        SampleBufferUIView()
+        PreviewSink.shared.fitAspect = fit
+        let v = SampleBufferUIView()
+        v.sbLayer.videoGravity = fit ? .resizeAspect : .resizeAspectFill
+        return v
     }
 
-    func updateUIView(_ uiView: SampleBufferUIView, context: Context) {}
+    func updateUIView(_ uiView: SampleBufferUIView, context: Context) {
+        PreviewSink.shared.fitAspect = fit
+        let g: AVLayerVideoGravity = fit ? .resizeAspect : .resizeAspectFill
+        if uiView.sbLayer.videoGravity != g {
+            uiView.sbLayer.videoGravity = g
+        }
+    }
 }
