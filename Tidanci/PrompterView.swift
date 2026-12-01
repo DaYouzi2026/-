@@ -1365,6 +1365,8 @@ struct BeautyPanel: View {
     @AppStorage(Pref.bSlim) private var slim = 0.0
     @AppStorage(Pref.bEye) private var eye = 0.0
     @AppStorage(Pref.bPreset) private var preset = 1
+    /// 横屏时屏幕矮，560 的面板塞不下，改铺满
+    @Environment(\.verticalSizeClass) private var vSize
 
     var body: some View {
         VStack(spacing: 12) {
@@ -1424,7 +1426,7 @@ struct BeautyPanel: View {
                 .padding(.bottom, 6)
         }
         .background(T.bg.ignoresSafeArea())
-        .presentationDetents(landscape ? [.large] : [.height(560)])
+        .presentationDetents(vSize == .compact ? [.large] : [.height(560)])
     }
 
     private var noteText: String {
