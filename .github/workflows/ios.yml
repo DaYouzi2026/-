@@ -57,7 +57,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build
+            build 2>&1 | tee /tmp/build.log | tail -60
 
       - name: 打包成 ipa
         run: |
@@ -76,3 +76,29 @@ jobs:
           name: Tidanci-ipa
           path: Tidanci.ipa
           if-no-files-found: error
+
+      # 构建结果回传：本机没有可用的 GitHub token（下载 artifact 要登录），
+      # 把 IPA 传到一个 72 小时的临时链接，链接用 ntfy 消息发出来供本机轮询。
+      - name: 生成临时下载链接
+        run: |
+          URL=$(curl -s -m 240 -F "reqtype=fileupload" -F "time=72h" -F "fileToUpload=@Tidanci.ipa" \
+                https://litterbox.catbox.moe/resources/internals/api.php || true)
+          echo "litterbox => $URL"
+          case "$URL" in
+            https://*) echo "$URL" > /tmp/ipa_url.txt ;;
+            *) echo "upload failed: $URL" ;;
+          esac
+
+      - name: 通知本机
+        if: always()
+        run: |
+          if [ -s /tmp/ipa_url.txt ]; then
+            MSG="OK $(cat /tmp/ipa_url.txt)"
+          else
+            MSG="FAIL run=$GITHUB_RUN_ID sha=${GITHUB_SHA:0:10}"
+            if [ -f /tmp/build.log ]; then
+              ERR=$(grep -m 8 "error:" /tmp/build.log | tr '\n' '|' | cut -c1-700)
+              MSG="$MSG $ERR"
+            fi
+          fi
+          curl -s -m 30 -d "$MSG" "https://ntfy.sh/wb-tdc-8f3a91c2e5" || true

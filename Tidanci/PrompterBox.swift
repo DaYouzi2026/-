@@ -8,12 +8,15 @@ struct BoxLayout: Equatable {
     var h: CGFloat
 
     /// 中等框：宽度占 86%，高度约四分之一屏
-    static let standard = BoxLayout(x: 0.07, y: 0.15, w: 0.86, h: 0.295)
+    static let standard = BoxLayout(x: 0.07, y: 0.12, w: 0.86, h: 0.295)
 
     static let minW: CGFloat = 0.40
     static let minH: CGFloat = 0.13
     static let maxW: CGFloat = 0.96
     static let maxH: CGFloat = 0.62
+    /// 框的最高位置：以前卡在 0.05，顶部那段空间一直用不上，眼神被迫往下。
+    /// 放到 0.02，能贴到顶部栏下面（再上把手会被顶出画面）。
+    static let minY: CGFloat = 0.02
     /// 框的最大下沿，给底部工具栏让位（竖屏）
     static let maxBottom: CGFloat = 0.68
     /// 横屏时底部工具栏占的比例更大（屏幕本来就矮），下沿要再收一点
@@ -31,7 +34,7 @@ struct BoxLayout: Equatable {
         l.w = min(max(l.w, BoxLayout.minW), BoxLayout.maxW)
         l.h = min(max(l.h, BoxLayout.minH), BoxLayout.maxH)
         l.x = min(max(l.x, 0.02), 0.98 - l.w)
-        l.y = min(max(l.y, 0.05), max(0.05, maxBottom - l.h))
+        l.y = min(max(l.y, BoxLayout.minY), max(BoxLayout.minY, maxBottom - l.h))
         return l
     }
 }
@@ -63,10 +66,10 @@ enum BoxPreset: String, CaseIterable, Identifiable {
             }
         }
         switch self {
-        case .small:  return BoxLayout(x: 0.14, y: 0.18, w: 0.72, h: 0.20)
+        case .small:  return BoxLayout(x: 0.14, y: 0.14, w: 0.72, h: 0.20)
         case .medium: return .standard
-        case .large:  return BoxLayout(x: 0.05, y: 0.11, w: 0.90, h: 0.38)
-        case .full:   return BoxLayout(x: 0.02, y: 0.07, w: 0.96, h: 0.58)
+        case .large:  return BoxLayout(x: 0.05, y: 0.09, w: 0.90, h: 0.38)
+        case .full:   return BoxLayout(x: 0.02, y: 0.05, w: 0.96, h: 0.58)
         }
     }
 
@@ -168,13 +171,15 @@ struct PrompterBox<Content: View>: View {
     // MARK: 把手
 
     private var grip: some View {
+        // 整条上沿都能抓：以前只有中间 100pt 宽的小胶囊能拖，
+        // 手指偏一点就没反应，看起来像「拉不上去」。现在整条上沿 30pt 高都是把手。
         Capsule()
             .fill(Color.white.opacity(bordered ? 0.62 : 0.34))
-            .frame(width: 40, height: 4)
-            .padding(.horizontal, 30)
-            .padding(.vertical, 11)
+            .frame(width: 44, height: 5)
+            .frame(maxWidth: .infinity)
+            .frame(height: 30)
             .contentShape(Rectangle())
-            .offset(y: -22)
+            .offset(y: -24)
             .gesture(moveGesture)
     }
 

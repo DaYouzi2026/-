@@ -6,8 +6,13 @@ import UIKit
 
 /// 框内滚动的文字。真正的裁剪由外层 PrompterBox 负责，这里只管排版和滚动。
 struct ScriptTextView: UIViewRepresentable {
-    /// 当前朗读行落在框内的位置（0=顶，1=底）
-    static let focus: CGFloat = 0.40
+    /// 当前朗读行落在框内的位置（0=顶，1=底）。
+    ///
+    /// 原来是 0.40：正在念的那一行被固定在框的 40% 处，框上半截全空着，
+    /// 人眼只能往屏幕下方看（镜头在屏幕顶，眼神就永远往下）。
+    /// 提到 0.18：首行贴着框顶开始，朗读行停在上面，视线接近镜头；
+    /// 再小就会被顶部 8% 的渐隐吃掉字头，所以留到这。
+    static let focus: CGFloat = 0.18
 
     let prepared: PreparedScript
     let readEnd: Int
@@ -227,12 +232,12 @@ struct PrompterView: View {
     // 提词框：布局用 State（拖动时高频变化），落地值用 AppStorage（拖动结束才写）
     @State private var boxLayout = BoxLayout.standard
     @AppStorage(Pref.boxX) private var savedX = 0.07
-    @AppStorage(Pref.boxY) private var savedY = 0.15
+    @AppStorage(Pref.boxY) private var savedY = 0.12
     @AppStorage(Pref.boxW) private var savedW = 0.86
     @AppStorage(Pref.boxH) private var savedH = 0.295
     // 横屏单独一套：横着拖框不会把竖屏摆好的位置覆盖掉
     @AppStorage(Pref.boxXLand) private var savedXLand = 0.04
-    @AppStorage(Pref.boxYLand) private var savedYLand = 0.09
+    @AppStorage(Pref.boxYLand) private var savedYLand = 0.07
     @AppStorage(Pref.boxWLand) private var savedWLand = 0.92
     @AppStorage(Pref.boxHLand) private var savedHLand = 0.30
     @AppStorage(Pref.boxBorder) private var boxBorder = true
