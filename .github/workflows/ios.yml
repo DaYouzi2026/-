@@ -8,10 +8,10 @@ on:
 
 jobs:
   build:
-    # 别写死具体版本标签：macos-15 这个标签现在调不到机器，
-    # 任务会一直排队、15 分钟后被系统取消（日志一片空白）。
-    # macos-latest 实测 30 秒就能拿到机器。
-    runs-on: macos-latest
+    # 2026-12：GitHub 的 macOS arm64 主机池严重缺机器（macos-latest / macos-26 都一样），
+    # 任务排队 15 分钟后被系统取消、零步骤零日志。
+    # macos-15-intel 是 x86_64 池，不跟 arm64 抢；编译产物是 iphoneos，不依赖宿主机架构。
+    runs-on: macos-15-intel
     timeout-minutes: 35
 
     steps:
