@@ -8,10 +8,8 @@ on:
 
 jobs:
   build:
-    # 2026-12：GitHub 的 macOS arm64 主机池严重缺机器（macos-latest / macos-26 都一样），
-    # 任务排队 15 分钟后被系统取消、零步骤零日志。
-    # macos-15-intel 是 x86_64 池，不跟 arm64 抢；编译产物是 iphoneos，不依赖宿主机架构。
-    runs-on: macos-15-intel
+    # 2026-12-24 21:20 探测：macos-latest 立刻拿到机器（macos-13/14/15/15-intel/26 全部排队无机器）。
+    runs-on: macos-latest
     timeout-minutes: 35
 
     steps:
