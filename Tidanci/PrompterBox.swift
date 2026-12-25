@@ -85,12 +85,41 @@ enum BoxPreset: String, CaseIterable, Identifiable {
     }
 }
 
+/// 朗读行在框内的位置档：偏上 / 居中 / 偏下
+enum FocusPreset: String, CaseIterable, Identifiable {
+    case upper, center, lower
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .upper:  return "偏上"
+        case .center: return "居中"
+        case .lower:  return "偏下"
+        }
+    }
+
+    var value: CGFloat {
+        switch self {
+        case .upper:  return 0.28
+        case .center: return 0.50
+        case .lower:  return 0.68
+        }
+    }
+
+    static func nearest(_ v: CGFloat) -> FocusPreset {
+        allCases.min { abs($0.value - v) < abs($1.value - v) } ?? .center
+    }
+}
+
 /// 悬浮提词框：拖动顶部把手移动，右下角手柄改大小
 struct PrompterBox<Content: View>: View {
     @Binding var layout: BoxLayout
     let canvas: CGSize
     var bordered: Bool
     var focusLine: Bool
+    /// 朗读行在框内的高度比例（和 ScriptTextView 用同一个值，焦点线才和停住的那行重合）
+    var readPos: CGFloat = ScriptTextView.defaultFocus
     /// 框最多能拖到屏幕多低（横屏要更靠上，给底部工具栏留地方）
     var maxBottom: CGFloat = BoxLayout.maxBottom
     var onCommit: (BoxLayout) -> Void
@@ -110,6 +139,7 @@ struct PrompterBox<Content: View>: View {
          canvas: CGSize,
          bordered: Bool = true,
          focusLine: Bool = true,
+         readPos: CGFloat = ScriptTextView.defaultFocus,
          maxBottom: CGFloat = BoxLayout.maxBottom,
          onCommit: @escaping (BoxLayout) -> Void = { _ in },
          @ViewBuilder content: @escaping (CGSize) -> Content) {
@@ -117,6 +147,7 @@ struct PrompterBox<Content: View>: View {
         self.canvas = canvas
         self.bordered = bordered
         self.focusLine = focusLine
+        self.readPos = readPos
         self.maxBottom = maxBottom
         self.onCommit = onCommit
         self.content = content
@@ -151,7 +182,7 @@ struct PrompterBox<Content: View>: View {
                                        endPoint: .trailing)
                     )
                     .frame(width: max(0, r.width - 28), height: 1)
-                    .offset(x: 14, y: r.height * ScriptTextView.focus)
+                    .offset(x: 14, y: r.height * readPos)
                     .allowsHitTesting(false)
             }
         }

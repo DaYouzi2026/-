@@ -35,6 +35,9 @@ enum Pref {
     static let boxH = "p.box.h"
     static let boxBorder = "p.box.border"
     static let boxFocus = "p.box.focus"
+    /// 朗读行在框内的高度位置（0=框顶，1=框底）。默认 0.50 = 框正中：
+    /// 正在念的那一行停在中间，上面是念过的、下面是还没念的，前后都能瞄到。
+    static let readPos = "p.box.readpos"
     /// 横屏单独存一套摆放：横着拖框不该把竖屏那套位置覆盖掉
     static let boxXLand = "p.box.x.land"
     static let boxYLand = "p.box.y.land"

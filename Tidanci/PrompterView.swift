@@ -6,13 +6,14 @@ import UIKit
 
 /// 框内滚动的文字。真正的裁剪由外层 PrompterBox 负责，这里只管排版和滚动。
 struct ScriptTextView: UIViewRepresentable {
-    /// 当前朗读行落在框内的位置（0=顶，1=底）。
+    /// 朗读行落在框内的位置（0=框顶，1=框底），由用户设置传入，默认 0.50 = 框正中。
     ///
-    /// 原来是 0.40：正在念的那一行被固定在框的 40% 处，框上半截全空着，
-    /// 人眼只能往屏幕下方看（镜头在屏幕顶，眼神就永远往下）。
-    /// 提到 0.18：首行贴着框顶开始，朗读行停在上面，视线接近镜头；
-    /// 再小就会被顶部 8% 的渐隐吃掉字头，所以留到这。
-    static let focus: CGFloat = 0.18
+    /// 1.34：之前写死 0.18（贴顶），虽然视线高，但上面只剩一点点、下面全是没念的，
+    /// 想回头瞄上一句或者预读下一句都看不到。现在默认居中：
+    /// 念到的行停在框中间，上半是已念过的、下半是接下来要念的，前后都有余量。
+    /// 仍然保留一个可调项（偏上 0.28 / 居中 0.50 / 偏下 0.68），想更贴镜头可以切回偏上。
+    static func clampFocus(_ v: CGFloat) -> CGFloat { min(max(v, 0.20), 0.72) }
+    static let defaultFocus: CGFloat = 0.50
 
     let prepared: PreparedScript
     let readEnd: Int
@@ -20,6 +21,8 @@ struct ScriptTextView: UIViewRepresentable {
     let lineGap: CGFloat
     let mirror: Bool
     let boxHeight: CGFloat
+    /// 朗读行在框内的高度比例（已由 clampFocus 收进 0.20~0.72）
+    let focus: CGFloat
     let onReady: (UITextView) -> Void
     let onResize: (UITextView) -> Void
     /// 双击某一行：把跟读起点挪到那一句。
@@ -42,11 +45,12 @@ struct ScriptTextView: UIViewRepresentable {
         tv.addGestureRecognizer(tap)
 
         let h = max(boxHeight, 90)
-        let top = h * ScriptTextView.focus
+        let top = h * focus
         tv.contentInset = UIEdgeInsets(top: top, left: 0, bottom: h - top, right: 0)
         tv.contentOffset = CGPoint(x: 0, y: -top)
 
         context.coordinator.lastHeight = h
+        context.coordinator.lastFocus = focus
         // 别在视图更新过程中改 State，延到下一个 runloop
         DispatchQueue.main.async { onReady(tv) }
         return tv
@@ -64,6 +68,7 @@ struct ScriptTextView: UIViewRepresentable {
     final class Coordinator: NSObject {
         var parent: ScriptTextView
         var lastHeight: CGFloat = 0
+        var lastFocus: CGFloat = 0
         private var lastTextKey = ""
         private var lastReadEnd = -1
 
@@ -84,16 +89,18 @@ struct ScriptTextView: UIViewRepresentable {
             parent.onLocate?(idx)
         }
 
-        /// 框被拖动改大改小时，内边距要跟着变，否则焦点线会跑偏
+        /// 框被拖动改大改小、或者「朗读行位置」被改时，内边距要跟着变，否则焦点线会跑偏
         func syncInset(_ tv: UITextView) {
             let h = max(parent.boxHeight, 90)
-            guard abs(h - lastHeight) > 1.5 else { return }
+            let f = parent.focus
+            guard abs(h - lastHeight) > 1.5 || abs(f - lastFocus) > 0.001 else { return }
             let oldTop = tv.contentInset.top
-            let top = h * ScriptTextView.focus
+            let top = h * f
             tv.contentInset = UIEdgeInsets(top: top, left: 0, bottom: h - top, right: 0)
-            // 补偿位移，拖动过程中文字不会乱跳
+            // 补偿位移，拖动过程中文字不会乱跳；改位置时随后由外面 scrollTo 对齐到新焦点线
             tv.contentOffset = CGPoint(x: 0, y: tv.contentOffset.y + (top - oldTop))
             lastHeight = h
+            lastFocus = f
             let cb = parent.onResize
             DispatchQueue.main.async { cb(tv) }
         }
@@ -242,6 +249,9 @@ struct PrompterView: View {
     @AppStorage(Pref.boxHLand) private var savedHLand = 0.30
     @AppStorage(Pref.boxBorder) private var boxBorder = true
     @AppStorage(Pref.boxFocus) private var boxFocus = true
+    /// 朗读行停在框内的位置：0.50 = 中间（默认），偏上 0.28 / 偏下 0.68
+    @AppStorage(Pref.readPos) private var readPos = 0.50
+    private var focusRatio: CGFloat { ScriptTextView.clampFocus(CGFloat(readPos)) }
     @AppStorage(Pref.landscapeFlip) private var landscapeFlip = false
     /// 取景画幅：默认和成片一致（完整画面），可切回铺满
     @AppStorage(Pref.previewFit) private var previewFit = true
@@ -285,6 +295,7 @@ struct PrompterView: View {
                             canvas: canvas,
                             bordered: boxBorder,
                             focusLine: boxFocus,
+                            readPos: focusRatio,
                             maxBottom: landscape ? BoxLayout.maxBottomLand : BoxLayout.maxBottom,
                             onCommit: saveBox) { size in
                     ScriptTextView(prepared: engine.prepared,
@@ -293,6 +304,7 @@ struct PrompterView: View {
                                    lineGap: CGFloat(lineGap),
                                    mirror: mirror,
                                    boxHeight: size.height,
+                                   focus: focusRatio,
                                    onReady: { tv in textView = tv },
                                    onResize: { tv in
                                        textView = tv
@@ -351,6 +363,11 @@ struct PrompterView: View {
         // 字号/行距一变，整篇重新排版，缓存的滚动目标就作废
         .onChange(of: fontSize) { _ in scrollCache.invalidate() }
         .onChange(of: lineGap) { _ in scrollCache.invalidate() }
+        // 朗读行位置改了：焦点线挪了，当前行要立刻重新对齐到新的位置
+        .onChange(of: readPos) { _ in
+            scrollCache.invalidate()
+            scrollTo(engine.cursor)
+        }
         .sheet(isPresented: $showSettings) { settingsSheet }
         .sheet(isPresented: $showBeauty) { BeautyPanel() }
         .confirmationDialog("正在录制，退出会丢掉这段视频",
@@ -936,7 +953,37 @@ struct PrompterView: View {
             }
             .tint(T.accent)
 
-            Text("拖框顶部的白色把手移动，拖右下角圆点改大小。读完一行，它就停在焦点线上。")
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("朗读行位置")
+                        .font(.system(size: 13))
+                        .foregroundColor(T.ink2)
+                    Spacer()
+                    Text(FocusPreset.nearest(focusRatio).title + "（停在这一行）")
+                        .font(.system(size: 11))
+                        .foregroundColor(T.sub)
+                }
+                HStack(spacing: 8) {
+                    ForEach(FocusPreset.allCases) { f in
+                        let on = FocusPreset.nearest(focusRatio) == f
+                        Button {
+                            readPos = Double(f.value)
+                            Haptics.tap()
+                        } label: {
+                            Text(f.title)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(on ? .white : T.ink2)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                                .background(on ? T.accent : T.surface2)
+                                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        }
+                        .pressable()
+                    }
+                }
+            }
+
+            Text("拖框顶部的白色把手移动，拖右下角圆点改大小。读完一行，它就停在朗读行位置上：居中时上面是念过的、下面是没念的，前后都能瞄到。")
                 .font(.system(size: 11))
                 .foregroundColor(T.sub)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1194,7 +1241,7 @@ struct PrompterView: View {
         lm.ensureLayout(for: tv.textContainer)
         let gi = lm.glyphIndexForCharacter(at: loc)
         let frag = lm.lineFragmentRect(forGlyphAt: gi, effectiveRange: nil)
-        let focusY = tv.bounds.height * ScriptTextView.focus
+        let focusY = tv.bounds.height * focusRatio
         let tar = frag.origin.y + tv.textContainerInset.top - focusY
 
         let used = lm.usedRect(for: tv.textContainer).height
